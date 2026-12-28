@@ -1,0 +1,156 @@
+name: Build Android APK
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project
+        run: flutter create . --platforms=android --org ir.hajipour
+
+      - name: Set Android compile SDK to 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i -E 's/compileSdk[[:space:]]*=[[:space:]]*flutter\.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i -E 's/compileSdkVersion[[:space:]]+flutter\.compileSdkVersion/compileSdkVersion 36/' android/app/build.gradle
+            sed -i -E 's/compileSdk[[:space:]]+flutter\.compileSdkVersion/compileSdk 36/' android/app/build.gradle
+          else
+            echo "Android app Gradle file not found"
+            exit 1
+          fi
+
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing GitHub Secret KEYSTORE_BASE64}"
+          : "${KEYSTORE_PASSWORD:?Missing GitHub Secret KEYSTORE_PASSWORD}"
+          : "${KEY_ALIAS:?Missing GitHub Secret KEY_ALIAS}"
+          : "${KEY_PASSWORD:?Missing GitHub Secret KEY_PASSWORD}"
+          mkdir -p android/app
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/app/cardyar-release.jks
+          test -s android/app/cardyar-release.jks
+
+          python3 - <<'PYGRADLE'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
+          gradle = next((p for p in candidates if p.exists()), None)
+          if gradle is None:
+              raise SystemExit("Android app Gradle file not found")
+
+          text = gradle.read_text()
+          is_kts = gradle.suffix == ".kts"
+
+          if is_kts:
+              signing_block = '''signingConfigs {
+                  create("release") {
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
+                      storeFile = file("cardyar-release.jks")
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }'''
+              signing_line = 'signingConfig = signingConfigs.getByName("release")'
+              signing_pattern = r'^\s*signingConfig\s*=.*$'
+          else:
+              signing_block = '''signingConfigs {
+                  release {
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                      storeFile file("cardyar-release.jks")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                  }
+              }'''
+              signing_line = 'signingConfig signingConfigs.release'
+              signing_pattern = r'^\s*signingConfig\s+.*$'
+
+          if not re.search(r'\bsigningConfigs\s*\{', text):
+              match = re.search(r'(?m)^([ \t]*)buildTypes\s*\{', text)
+              if not match:
+                  raise SystemExit("Could not locate buildTypes block")
+              indent = match.group(1)
+              block = signing_block.replace("\n", "\n" + indent)
+              text = text[:match.start()] + indent + block + "\n\n" + text[match.start():]
+
+          bt = re.search(r'\bbuildTypes\s*\{', text)
+          if not bt:
+              raise SystemExit("Could not locate buildTypes block")
+          open_brace = text.find("{", bt.start())
+          depth = 1
+          i = open_brace + 1
+          while i < len(text) and depth:
+              if text[i] == "{": depth += 1
+              elif text[i] == "}": depth -= 1
+              i += 1
+          build_types = text[open_brace + 1:i - 1]
+          release = re.search(r'\brelease\s*\{', build_types)
+          if not release:
+              raise SystemExit("Could not locate release build type")
+          rel_open = build_types.find("{", release.start())
+          depth = 1
+          j = rel_open + 1
+          while j < len(build_types) and depth:
+              if build_types[j] == "{": depth += 1
+              elif build_types[j] == "}": depth -= 1
+              j += 1
+          release_body = build_types[rel_open + 1:j - 1]
+          if re.search(signing_pattern, release_body, flags=re.M):
+              release_body = re.sub(signing_pattern, "                  " + signing_line, release_body, count=1, flags=re.M)
+          else:
+              release_body = "\n                  " + signing_line + release_body
+          build_types = build_types[:rel_open + 1] + release_body + build_types[j - 1:]
+          text = text[:open_brace + 1] + build_types + text[i - 1:]
+          gradle.write_text(text)
+          print(f"Release signing configured in {gradle}")
+          PYGRADLE
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+
+      - name: Configure app activity and permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAIN_ACTIVITY=$(find android/app/src/main/kotlin -name MainActivity.kt | head -n 1)
+          if [ -n "$MAIN_ACTIVITY" ]; then
+            sed -i 's/import io.flutter.embedding.android.FlutterActivity/import io.flutter.embedding.android.FlutterFragmentActivity/' "$MAIN_ACTIVITY"
+            sed -i 's/: FlutterActivity()/: FlutterFragmentActivity()/' "$MAIN_ACTIVITY"
+          fi
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="card_yar"/android:label="کارت‌یار"/' "$MANIFEST"
+          grep -q 'android.permission.INTERNET' "$MANIFEST" || sed -i '/<application/i\\    <uses-permission android:name="android.permission.INTERNET" />' "$MANIFEST"
+          grep -q 'android.permission.USE_BIOMETRIC' "$MANIFEST" || sed -i '/<application/i\\    <uses-permission android:name="android.permission.USE_BIOMETRIC" />' "$MANIFEST"
+
+      - name: Run tests
+        run: flutter test
+
+      - name: Build signed release APK
+        run: flutter build apk --release --split-per-abi --no-shrink
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kart-yar-android
+          path: build/app/outputs/flutter-apk/*.apk
