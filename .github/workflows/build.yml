@@ -130,36 +130,37 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("android/build.gradle.kts")
-          if not p.exists():
-              raise SystemExit("Expected Kotlin DSL root Gradle file not found")
-          text = p.read_text()
-          start = text.find("\\nsubprojects {")
-          if start < 0:
-              start = text.find("subprojects {")
-          if start >= 0:
-              # Remove only the appended SDK override block from the previous workflow.
-              text = text[:start].rstrip() + "\\n"
-          block = """
+
+          gradle = Path("android/build.gradle.kts")
+          if not gradle.exists():
+              raise SystemExit("Root Kotlin Gradle file not found")
+
+          block = '''
           subprojects {
               plugins.withId("com.android.library") {
                   val androidExtension = extensions.findByName("android")
-                  val setter = androidExtension?.javaClass?.methods?.firstOrNull {
-                      it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                  if (androidExtension != null) {
+                      val setter = androidExtension.javaClass.methods.firstOrNull {
+                          it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                      }
+                      setter?.invoke(androidExtension, 36)
                   }
-                  setter?.invoke(androidExtension, 36)
               }
               plugins.withId("com.android.application") {
                   val androidExtension = extensions.findByName("android")
-                  val setter = androidExtension?.javaClass?.methods?.firstOrNull {
-                      it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                  if (androidExtension != null) {
+                      val setter = androidExtension.javaClass.methods.firstOrNull {
+                          it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                      }
+                      setter?.invoke(androidExtension, 36)
                   }
-                  setter?.invoke(androidExtension, 36)
               }
           }
-          """
-          p.write_text(text.rstrip() + "\\n" + block + "\\n")
-          print("Installed plugin-aware compileSdk 36 configuration")
+          '''
+          current = gradle.read_text()
+          if "plugins.withId(\"com.android.library\")" not in current:
+              gradle.write_text(current.rstrip() + "\n\n" + block.strip() + "\n")
+          print("Android subprojects compileSdk set to 36")
           PY
 
       - name: Install Flutter dependencies
