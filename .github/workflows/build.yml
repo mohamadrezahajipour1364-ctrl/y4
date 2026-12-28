@@ -143,7 +143,15 @@ jobs:
                       val setter = androidExtension.javaClass.methods.firstOrNull {
                           it.name == "setCompileSdkVersion" && it.parameterCount == 1
                       }
-                      setter?.invoke(androidExtension, 36)
+                      if (setter != null) {
+                          val parameterType = setter.parameterTypes[0]
+                          val sdkValue: Any = when {
+                              parameterType == String::class.java -> "36"
+                              parameterType == java.lang.Integer.TYPE || parameterType == java.lang.Integer::class.java -> 36
+                              else -> throw GradleException("Unsupported compileSdk setter type: " + parameterType.name)
+                          }
+                          setter.invoke(androidExtension, sdkValue)
+                      }
                   }
               }
               plugins.withId("com.android.application") {
@@ -152,15 +160,28 @@ jobs:
                       val setter = androidExtension.javaClass.methods.firstOrNull {
                           it.name == "setCompileSdkVersion" && it.parameterCount == 1
                       }
-                      setter?.invoke(androidExtension, 36)
+                      if (setter != null) {
+                          val parameterType = setter.parameterTypes[0]
+                          val sdkValue: Any = when {
+                              parameterType == String::class.java -> "36"
+                              parameterType == java.lang.Integer.TYPE || parameterType == java.lang.Integer::class.java -> 36
+                              else -> throw GradleException("Unsupported compileSdk setter type: " + parameterType.name)
+                          }
+                          setter.invoke(androidExtension, sdkValue)
+                      }
                   }
               }
           }
           '''
           current = gradle.read_text()
-          if "plugins.withId(\"com.android.library\")" not in current:
-              gradle.write_text(current.rstrip() + "\n\n" + block.strip() + "\n")
-          print("Android subprojects compileSdk set to 36")
+          marker = 'plugins.withId("com.android.library")'
+          if marker in current:
+              prefix = current[:current.index(marker)]
+              # Remove only the previous appended subprojects block.
+              gradle.write_text(prefix.rstrip() + "\\n\\n" + block.strip() + "\\n")
+          else:
+              gradle.write_text(current.rstrip() + "\\n\\n" + block.strip() + "\\n")
+          print("Android subprojects compileSdk set to 36 with the correct setter argument type")
           PY
 
       - name: Install Flutter dependencies
