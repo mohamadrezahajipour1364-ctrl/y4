@@ -138,9 +138,9 @@ jobs:
           roots = [Path.home() / ".pub-cache" / "hosted" / "pub.dev"]
           changed = []
           patterns = [
-              (re.compile(r'(\\bcompileSdkVersion\\s+)(?:flutter\\.compileSdkVersion|[0-9]+)'), r'\\g<1>36'),
-              (re.compile(r'(\\bcompileSdk\\s*=\\s*)(?:flutter\\.compileSdkVersion|[0-9]+)'), r'\\g<1>36'),
-              (re.compile(r'(\\bcompileSdk\\s+)(?:flutter\\.compileSdkVersion|[0-9]+)'), r'\\g<1>36'),
+              (re.compile(r'(\bcompileSdkVersion\s+)(?:flutter\.compileSdkVersion|[0-9]+)'), r'\g<1>36'),
+              (re.compile(r'(\bcompileSdk\s*=\s*)(?:flutter\.compileSdkVersion|[0-9]+)'), r'\g<1>36'),
+              (re.compile(r'(\bcompileSdk\s+)(?:flutter\.compileSdkVersion|[0-9]+)'), r'\g<1>36'),
           ]
           for root in roots:
               if not root.exists():
