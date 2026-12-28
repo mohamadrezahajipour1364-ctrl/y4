@@ -181,7 +181,7 @@ jobs:
                   raise SystemExit(f"Missing expected ML Kit dependency: {artifact}")
 
           pattern = re.compile(
-              r"\\bcompileOnly(?=\\s*(?:\\(\\s*)?[\"']com\\.google\\.mlkit:text-recognition-(?:chinese|devanagari|japanese|korean):)"
+              r"\bcompileOnly(?=\s*(?:\(\s*)?[\"']com\.google\.mlkit:text-recognition-(?:chinese|devanagari|japanese|korean):)"
           )
           updated, count = pattern.subn("implementation", content)
           if count not in (0, 4):
@@ -189,7 +189,7 @@ jobs:
 
           for script in scripts:
               artifact_pattern = re.compile(
-                  r"\\bimplementation\\s*(?:\\(\\s*)?[\"']com\\.google\\.mlkit:text-recognition-" + script + r":[^\"']+[\"']"
+                  r"\bimplementation\s*(?:\(\s*)?[\"']com\.google\.mlkit:text-recognition-" + script + r":[^\"']+[\"']"
               )
               if not artifact_pattern.search(updated):
                   raise SystemExit(f"ML Kit {script} runtime dependency was not configured")
