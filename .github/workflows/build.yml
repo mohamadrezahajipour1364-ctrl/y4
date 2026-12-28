@@ -124,68 +124,39 @@ jobs:
           print(f"Release signing configured in {gradle}")
           PYGRADLE
 
-      - name: Ensure Android subprojects compile with SDK 36
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Set Android plugin compile SDK to 36
         shell: bash
         run: |
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
-          gradle = Path("android/build.gradle.kts")
-          if not gradle.exists():
-              raise SystemExit("Root Kotlin Gradle file not found")
-
-          block = '''
-          subprojects {
-              plugins.withId("com.android.library") {
-                  val androidExtension = extensions.findByName("android")
-                  if (androidExtension != null) {
-                      val setter = androidExtension.javaClass.methods.firstOrNull {
-                          it.name == "setCompileSdkVersion" && it.parameterCount == 1
-                      }
-                      if (setter != null) {
-                          val parameterType = setter.parameterTypes[0]
-                          val sdkValue: Any = when {
-                              parameterType == String::class.java -> "36"
-                              parameterType == java.lang.Integer.TYPE || parameterType == java.lang.Integer::class.java -> 36
-                              else -> throw GradleException("Unsupported compileSdk setter type: " + parameterType.name)
-                          }
-                          setter.invoke(androidExtension, sdkValue)
-                      }
-                  }
-              }
-              plugins.withId("com.android.application") {
-                  val androidExtension = extensions.findByName("android")
-                  if (androidExtension != null) {
-                      val setter = androidExtension.javaClass.methods.firstOrNull {
-                          it.name == "setCompileSdkVersion" && it.parameterCount == 1
-                      }
-                      if (setter != null) {
-                          val parameterType = setter.parameterTypes[0]
-                          val sdkValue: Any = when {
-                              parameterType == String::class.java -> "36"
-                              parameterType == java.lang.Integer.TYPE || parameterType == java.lang.Integer::class.java -> 36
-                              else -> throw GradleException("Unsupported compileSdk setter type: " + parameterType.name)
-                          }
-                          setter.invoke(androidExtension, sdkValue)
-                      }
-                  }
-              }
-          }
-          '''
-          current = gradle.read_text()
-          marker = 'plugins.withId("com.android.library")'
-          if marker in current:
-              prefix = current[:current.index(marker)]
-              # Remove only the previous appended subprojects block.
-              gradle.write_text(prefix.rstrip() + "\n\n" + block.strip() + "\n")
-          else:
-              gradle.write_text(current.rstrip() + "\n\n" + block.strip() + "\n")
-          print("Android subprojects compileSdk set to 36 with the correct setter argument type")
+          roots = [Path.home() / ".pub-cache" / "hosted" / "pub.dev"]
+          changed = []
+          patterns = [
+              (re.compile(r'(\\bcompileSdkVersion\\s+)(?:flutter\\.compileSdkVersion|[0-9]+)'), r'\\g<1>36'),
+              (re.compile(r'(\\bcompileSdk\\s*=\\s*)(?:flutter\\.compileSdkVersion|[0-9]+)'), r'\\g<1>36'),
+              (re.compile(r'(\\bcompileSdk\\s+)(?:flutter\\.compileSdkVersion|[0-9]+)'), r'\\g<1>36'),
+          ]
+          for root in roots:
+              if not root.exists():
+                  continue
+              for gradle in list(root.glob('*/**/android/build.gradle')) + list(root.glob('*/**/android/build.gradle.kts')):
+                  original = gradle.read_text()
+                  updated = original
+                  for pattern, replacement in patterns:
+                      updated = pattern.sub(replacement, updated)
+                  if updated != original:
+                      gradle.write_text(updated)
+                      changed.append(str(gradle))
+          print(f"Updated {len(changed)} Android plugin Gradle files to compileSdk 36")
+          for path in changed:
+              print(path)
           PY
-
-      - name: Install Flutter dependencies
-        run: flutter pub get
 
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
