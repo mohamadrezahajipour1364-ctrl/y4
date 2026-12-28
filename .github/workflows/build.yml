@@ -130,39 +130,36 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-          import re
-
-          candidates = [Path("android/build.gradle.kts"), Path("android/build.gradle")]
-          root = next((p for p in candidates if p.exists()), None)
-          if root is None:
-              raise SystemExit("Root Android Gradle file not found")
-
-          text = root.read_text()
-          if root.suffix == ".kts":
-              block = """
+          p = Path("android/build.gradle.kts")
+          if not p.exists():
+              raise SystemExit("Expected Kotlin DSL root Gradle file not found")
+          text = p.read_text()
+          start = text.find("\\nsubprojects {")
+          if start < 0:
+              start = text.find("subprojects {")
+          if start >= 0:
+              # Remove only the appended SDK override block from the previous workflow.
+              text = text[:start].rstrip() + "\\n"
+          block = """
           subprojects {
-              afterEvaluate {
+              plugins.withId("com.android.library") {
                   val androidExtension = extensions.findByName("android")
-                  if (androidExtension is com.android.build.gradle.BaseExtension) {
-                      androidExtension.compileSdkVersion(36)
+                  val setter = androidExtension?.javaClass?.methods?.firstOrNull {
+                      it.name == "setCompileSdkVersion" && it.parameterCount == 1
                   }
+                  setter?.invoke(androidExtension, 36)
+              }
+              plugins.withId("com.android.application") {
+                  val androidExtension = extensions.findByName("android")
+                  val setter = androidExtension?.javaClass?.methods?.firstOrNull {
+                      it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                  }
+                  setter?.invoke(androidExtension, 36)
               }
           }
           """
-          else:
-              block = """
-          subprojects {
-              afterEvaluate {
-                  def androidExtension = extensions.findByName("android")
-                  if (androidExtension != null) {
-                      androidExtension.compileSdkVersion 36
-                  }
-              }
-          }
-          """
-          if "androidExtension.compileSdkVersion" not in text:
-              root.write_text(text.rstrip() + "\n" + block + "\n")
-          print(f"Configured SDK 36 for Android subprojects in {root}")
+          p.write_text(text.rstrip() + "\\n" + block + "\\n")
+          print("Installed plugin-aware compileSdk 36 configuration")
           PY
 
       - name: Install Flutter dependencies
