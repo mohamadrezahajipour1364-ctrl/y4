@@ -158,6 +158,46 @@ jobs:
               print(path)
           PY
 
+      - name: Include optional ML Kit recognizer runtimes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          candidates = list(cache.glob("google_mlkit_text_recognition-*/android/build.gradle"))
+          candidates += list(cache.glob("google_mlkit_text_recognition-*/android/build.gradle.kts"))
+          if len(candidates) != 1:
+              raise SystemExit(f"Expected one ML Kit text recognition Gradle file, found {len(candidates)}")
+
+          gradle = candidates[0]
+          content = gradle.read_text()
+          scripts = ("chinese", "devanagari", "japanese", "korean")
+          for script in scripts:
+              artifact = f"com.google.mlkit:text-recognition-{script}:"
+              if artifact not in content:
+                  raise SystemExit(f"Missing expected ML Kit dependency: {artifact}")
+
+          pattern = re.compile(
+              r"\\bcompileOnly(?=\\s*(?:\\(\\s*)?[\"']com\\.google\\.mlkit:text-recognition-(?:chinese|devanagari|japanese|korean):)"
+          )
+          updated, count = pattern.subn("implementation", content)
+          if count not in (0, 4):
+              raise SystemExit(f"Expected to upgrade 4 optional ML Kit dependencies, upgraded {count}")
+
+          for script in scripts:
+              artifact_pattern = re.compile(
+                  r"\\bimplementation\\s*(?:\\(\\s*)?[\"']com\\.google\\.mlkit:text-recognition-" + script + r":[^\"']+[\"']"
+              )
+              if not artifact_pattern.search(updated):
+                  raise SystemExit(f"ML Kit {script} runtime dependency was not configured")
+
+          gradle.write_text(updated)
+          print(f"Configured all four optional ML Kit recognizers as runtime dependencies in {gradle}")
+          PY
+
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
 
