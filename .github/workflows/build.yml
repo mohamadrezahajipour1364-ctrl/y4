@@ -161,7 +161,7 @@ jobs:
           }
           """
           if "androidExtension.compileSdkVersion" not in text:
-              root.write_text(text.rstrip() + "\\n" + block + "\\n")
+              root.write_text(text.rstrip() + "\n" + block + "\n")
           print(f"Configured SDK 36 for Android subprojects in {root}")
           PY
 
