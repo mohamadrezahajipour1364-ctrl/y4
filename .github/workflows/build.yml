@@ -124,6 +124,47 @@ jobs:
           print(f"Release signing configured in {gradle}")
           PYGRADLE
 
+      - name: Ensure Android subprojects compile with SDK 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          candidates = [Path("android/build.gradle.kts"), Path("android/build.gradle")]
+          root = next((p for p in candidates if p.exists()), None)
+          if root is None:
+              raise SystemExit("Root Android Gradle file not found")
+
+          text = root.read_text()
+          if root.suffix == ".kts":
+              block = """
+          subprojects {
+              afterEvaluate {
+                  val androidExtension = extensions.findByName("android")
+                  if (androidExtension is com.android.build.gradle.BaseExtension) {
+                      androidExtension.compileSdkVersion(36)
+                  }
+              }
+          }
+          """
+          else:
+              block = """
+          subprojects {
+              afterEvaluate {
+                  def androidExtension = extensions.findByName("android")
+                  if (androidExtension != null) {
+                      androidExtension.compileSdkVersion 36
+                  }
+              }
+          }
+          """
+          if "androidExtension.compileSdkVersion" not in text:
+              root.write_text(text.rstrip() + "\\n" + block + "\\n")
+          print(f"Configured SDK 36 for Android subprojects in {root}")
+          PY
+
       - name: Install Flutter dependencies
         run: flutter pub get
 
